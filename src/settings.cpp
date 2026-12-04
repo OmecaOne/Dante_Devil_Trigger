@@ -132,7 +132,7 @@ namespace
 	{
 		std::ifstream in(kIniPath);
 		if (!in) {
-			REX::ERROR("{} not found; using the values stored in {}", kIniPath, kPlugin);
+			logger::error("{} not found; using the values stored in {}", kIniPath, kPlugin);
 			return;
 		}
 		std::scoped_lock lock(g_lock);
@@ -156,7 +156,7 @@ namespace
 			}
 			g_ini[section + "." + Lower(Trim(line.substr(0, eq)))] = Trim(value);
 		}
-		REX::INFO("read {} values from {}", g_ini.size(), kIniPath);
+		logger::info("read {} values from {}", g_ini.size(), kIniPath);
 	}
 
 	// [section] <prefix><key> as a number (true/false = 1/0); nullopt when missing or not a number
@@ -181,7 +181,7 @@ namespace
 		try {
 			return std::stof(v);
 		} catch (...) {
-			REX::WARN("[{}] {}{} = '{}' is not a number; ignored", a_mode.section, a_mode.prefix, a_key, raw);
+			logger::warn("[{}] {}{} = '{}' is not a number; ignored", a_mode.section, a_mode.prefix, a_key, raw);
 			return std::nullopt;
 		}
 	}
@@ -193,7 +193,7 @@ namespace
 		{
 			std::ifstream in(kIniPath);
 			if (!in) {
-				REX::WARN("settings: {} not found; {} not saved", kIniPath, a_key);
+				logger::warn("settings: {} not found; {} not saved", kIniPath, a_key);
 				return false;
 			}
 			for (std::string line; std::getline(in, line);) {
@@ -232,13 +232,13 @@ namespace
 		}
 		std::ofstream out(kIniPath, std::ios::trunc);
 		if (!out) {
-			REX::WARN("settings: can't write {}", kIniPath);
+			logger::warn("settings: can't write {}", kIniPath);
 			return false;
 		}
 		for (const auto& line : lines) {
 			out << line << "\r\n";
 		}
-		REX::INFO("settings: saved [{}] {}={}", a_section, a_key, a_value);
+		logger::info("settings: saved [{}] {}={}", a_section, a_key, a_value);
 		return true;
 	}
 
@@ -250,7 +250,7 @@ namespace
 	{
 		auto* form = RE::TESDataHandler::GetSingleton()->LookupForm<T>(a_local, a_file);
 		if (!form) {
-			REX::ERROR("form {:03X} not found in {}", a_local, a_file);
+			logger::error("form {:03X} not found in {}", a_local, a_file);
 		}
 		return form;
 	}
@@ -284,7 +284,7 @@ namespace
 					if (const auto v = IniFloat(a_mode, key)) {
 						static_cast<RE::BGSEntryPointFunctionDataOneValue*>(data)->data = *v;
 						if (a_log) {
-							REX::INFO("  {}{} = {}", a_mode.prefix, key, *v);
+							logger::info("  {}{} = {}", a_mode.prefix, key, *v);
 						}
 					}
 				}
@@ -332,7 +332,7 @@ namespace
 				// (magnitude -0.5 gives 1.5)
 				effect->effectItem.magnitude = subtract ? 1.0f - *v : *v + offset;
 				if (a_log) {
-					REX::INFO("  {}{} = {} -> {} magnitude {}", a_mode.prefix, key, *v, base->GetName(), effect->effectItem.magnitude);
+					logger::info("  {}{} = {} -> {} magnitude {}", a_mode.prefix, key, *v, base->GetName(), effect->effectItem.magnitude);
 				}
 			}
 		}
@@ -377,7 +377,7 @@ namespace
 	{
 		const auto& mode = kModes[a_index];
 		if (a_log) {
-			REX::INFO("[{}]", mode.section);
+			logger::info("[{}]", mode.section);
 		}
 		SetPerkValues(mode, a_log);
 		SetSpellMagnitudes(mode, a_log);
@@ -415,11 +415,11 @@ namespace Settings
 		if (!player) {
 			return;
 		}
-		auto*       avOwner = static_cast<RE::ActorValueOwner*>(player);
+		auto*       avOwner = player->AsActorValueOwner();
 		const float offset = avOwner->GetBaseActorValue(RE::ActorValue::kWeaponSpeedMult) == 0.0f ? 1.0f : 0.0f;
 		if (offset != g_attackSpeedOffset) {
 			g_attackSpeedOffset = offset;
-			REX::WARN("player's WeaponSpeedMult base is {} (Comprehensive Attack Rate Patch {}): attack speed magnitudes {}",
+			logger::warn("player's WeaponSpeedMult base is {} (Comprehensive Attack Rate Patch {}): attack speed magnitudes {}",
 				offset ? 0 : 1, offset ? "missing?" : "active", offset ? "get +1" : "as in the INI");
 			for (const auto& mode : kModes) {
 				SetSpellMagnitudes(mode, true);

@@ -7,9 +7,11 @@
 
 # folders
 build/
-vs*/
+cmake-build*/
+vcpkg_installed/
 
 # files
 *.zip
 compile_commands.json
+CMakeUserPresets.json
 __pycache__/

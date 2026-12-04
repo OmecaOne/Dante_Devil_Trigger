@@ -43,10 +43,8 @@ namespace
 	// The spawn circle (dsdtluceexp, majin7up.nif) is an explosion. Explosion::Initialize raises its lifetime to the nif's longest
 	// controller (mIdle, 9.67 s), so without help each circle stays ~10 s; it is ended after kFlashLife instead.
 	constexpr float kFlashLife = 0.15f;
-	// Explosion members on 1.7.104, read from Explosion::Update (ID 43836): age +0xA8, lifetime +0xAC (CommonLib's header says
-	// +0xA0/+0xA4). Update deletes the explosion itself (SetDelete) once age > lifetime.
-	constexpr std::size_t kExplosionAge = 0xA8;
-	constexpr std::size_t kExplosionLifetime = 0xAC;
+	// Explosion::Update (AE ID 43836) deletes the explosion itself (SetDelete) once age > lifetime. Both are read through
+	// GetExplosionRuntimeData(): +0xA0/+0xA4 on SE, +0xA8/+0xAC on AE (measured on 1.7.104).
 
 	// Firing sound: NEAE's DanteSDTLuceLoop (LuceLoop.wav, 3.16 s), played by the moveset's loop clip at 0.033 s of every 1.017 s loop.
 	// Only its priority changes: 88 -> 128, the same as the shots' impact sound (MAGFireboltImpactSD).
@@ -135,7 +133,7 @@ namespace
 				handle = g_tdm->GetCurrentTarget();
 			}
 		} else {
-			handle = a_actor->currentCombatTarget;
+			handle = a_actor->GetActorRuntimeData().currentCombatTarget;
 		}
 		auto target = handle.get();
 		return target && !target->IsDead() ? target.get() : nullptr;
@@ -243,10 +241,8 @@ namespace
 			if (!ref || *reinterpret_cast<const std::uintptr_t*>(ref.get()) != vtable) {
 				continue;
 			}
-			auto* const base = reinterpret_cast<std::uint8_t*>(ref.get());
-			const float lifetime = *reinterpret_cast<const float*>(base + kExplosionLifetime);
-			float&      age = *reinterpret_cast<float*>(base + kExplosionAge);
-			age = std::max(age, lifetime + 0.01f);
+			auto& data = static_cast<RE::Explosion*>(ref.get())->GetExplosionRuntimeData();
+			data.age = std::max(data.age, data.lifetime + 0.01f);
 		}
 	}
 
@@ -362,7 +358,7 @@ namespace
 		if (!a_actor->GetAnimationGraphManager(manager) || !manager) {
 			return false;
 		}
-		RE::BSSpinLockGuard guard(manager->updateLock);
+		RE::BSSpinLockGuard guard(manager->GetRuntimeData().updateLock);
 		return std::ranges::any_of(manager->graphs, [&](const auto& a_graph) {
 			return a_graph && &a_graph->characterInstance == a_character;
 		});
@@ -401,8 +397,8 @@ namespace
 				continue;
 			}
 			CollectLuce visitor;
-			static_cast<RE::MagicTarget*>(actor)->VisitEffects(visitor);
-			REX::INFO("luce: {:08X} loop clip ended, dispelling {} effect(s)", id, visitor.found.size());
+			actor->AsMagicTarget()->VisitEffects(visitor);
+			logger::info("luce: {:08X} loop clip ended, dispelling {} effect(s)", id, visitor.found.size());
 			for (auto* effect : visitor.found) {
 				effect->Dispel(true);
 			}
@@ -434,7 +430,7 @@ namespace Luce
 		// slot 7 = Deactivate (1.7.104 ID 59254)
 		REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_hkbClipGenerator[0] };
 		ClipDeactivate::func = vtbl.write_vfunc(0x7, ClipDeactivate::thunk);
-		REX::INFO("luce: hooked hkbClipGenerator::Deactivate");
+		logger::info("luce: hooked hkbClipGenerator::Deactivate");
 	}
 
 	void OnDataLoaded()
@@ -446,23 +442,23 @@ namespace Luce
 		auto* shot = g.spell ? g.spell->GetAVEffect() : nullptr;
 		g.projectile = shot ? shot->data.projectileBase : nullptr;
 		if (!g.effect || !g.spell || !g.explosion || !g.projectile) {
-			REX::ERROR("luce: forms missing (effect {}, spell {}, explosion {}, projectile {}); the Luce stays off", g.effect != nullptr,
+			logger::error("luce: forms missing (effect {}, spell {}, explosion {}, projectile {}); the Luce stays off", g.effect != nullptr,
 				g.spell != nullptr, g.explosion != nullptr, g.projectile != nullptr);
 			g.effect = nullptr;
 			return;
 		}
-		REX::INFO("luce: shot projectile {:08X}, speed {:g}, gravity {:g} (reach {:.0f} units)", g.projectile->GetFormID(), g.projectile->data.speed,
+		logger::info("luce: shot projectile {:08X}, speed {:g}, gravity {:g} (reach {:.0f} units)", g.projectile->GetFormID(), g.projectile->data.speed,
 			g.projectile->data.gravity, g.projectile->data.gravity > 0.0f ? g.projectile->data.speed * g.projectile->data.speed / (g.projectile->data.gravity * kGravityScale) : 0.0f);
 
 		auto* sound = handler->LookupForm<RE::BGSSoundDescriptorForm>(kSoundID, kSoundPlugin);
 		if (auto* def = sound ? skyrim_cast<RE::BGSStandardSoundDef*>(sound->soundDescriptor) : nullptr) {
-			REX::INFO("luce: firing sound {:08X}, priority {} -> {}", sound->GetFormID(), def->soundCharacteristics.priority, kSoundPriority);
+			logger::info("luce: firing sound {:08X}, priority {} -> {}", sound->GetFormID(), def->soundCharacteristics.priority, kSoundPriority);
 			def->soundCharacteristics.priority = kSoundPriority;
 		} else {
-			REX::INFO("luce: firing sound {:X} in {} not found, priority unchanged", kSoundID, kSoundPlugin);
+			logger::info("luce: firing sound {:X} in {} not found, priority unchanged", kSoundID, kSoundPlugin);
 		}
 		g_tdm = static_cast<TDM_API::IVTDM1*>(TDM_API::RequestPluginAPI(TDM_API::InterfaceVersion::V1));
-		REX::INFO("luce: ready, TDM target lock {}", g_tdm ? "available" : "NOT available (shots go straight ahead)");
+		logger::info("luce: ready, TDM target lock {}", g_tdm ? "available" : "NOT available (shots go straight ahead)");
 	}
 
 	void Reset()
@@ -488,7 +484,7 @@ namespace Luce
 			state.ownerSilent = 0.0f;
 			state.shots = 0;
 		}
-		REX::INFO("luce: {:08X} spell added, firing", id);
+		logger::info("luce: {:08X} spell added, firing", id);
 	}
 
 	void OnEffectFinish(RE::ActiveEffect* a_effect)
@@ -518,7 +514,7 @@ namespace Luce
 			state.flashes.clear();
 		}
 		QueueEndFlashes(std::move(flashes));
-		REX::INFO("luce: {:08X} spell removed, stopped after {} shots", id, shots);
+		logger::info("luce: {:08X} spell removed, stopped after {} shots", id, shots);
 	}
 
 	// ages the spawn circles, counts down the emitters and queues the shots that are due (one owner effect drives the timers)

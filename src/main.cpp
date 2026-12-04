@@ -33,7 +33,7 @@ namespace
 	{
 		auto* form = RE::TESDataHandler::GetSingleton()->LookupForm<T>(a_local, kPlugin);
 		if (!form) {
-			REX::ERROR("form {:03X} not found in {}", a_local, kPlugin);
+			logger::error("form {:03X} not found in {}", a_local, kPlugin);
 		}
 		return form;
 	}
@@ -79,7 +79,7 @@ namespace
 		for (int i = 0; i < 2; ++i) {
 			v.modes[i] = Form<RE::EffectSetting>(kModeEffects[i]);
 		}
-		static_cast<RE::MagicTarget*>(a_actor)->VisitEffects(v);
+		a_actor->AsMagicTarget()->VisitEffects(v);
 		return v;
 	}
 
@@ -118,7 +118,7 @@ namespace
 	// movement speed changes apply only at the next carry weight update (engine quirk)
 	void NudgeCarryWeight(RE::PlayerCharacter* a_player)
 	{
-		auto* avOwner = static_cast<RE::ActorValueOwner*>(a_player);
+		auto* avOwner = a_player->AsActorValueOwner();
 		avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kCarryWeight, 0.1f);
 		avOwner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kTemporary, RE::ActorValue::kCarryWeight, -0.1f);
 	}
@@ -150,7 +150,7 @@ namespace
 				if (scan.found[i] != g_inMode[i]) {
 					g_inMode[i] = scan.found[i];
 					changed = true;
-					REX::INFO("{} {} (mode effects:{})", Settings::Section(i), scan.found[i] ? "started" : "ended",
+					logger::info("{} {} (mode effects:{})", Settings::Section(i), scan.found[i] ? "started" : "ended",
 						scan.trace.empty() ? " none" : scan.trace);
 				}
 			}
@@ -198,7 +198,7 @@ namespace
 		switch (a_msg->type) {
 		case SKSE::MessagingInterface::kDataLoaded:
 			if (!RE::TESDataHandler::GetSingleton()->LookupModByName(kPlugin)) {
-				REX::ERROR("{} is not loaded; nothing to do", kPlugin);
+				logger::error("{} is not loaded; nothing to do", kPlugin);
 				return;
 			}
 			Settings::Load();
@@ -232,9 +232,12 @@ namespace
 }
 
 // hooks go in at plugin load (trampoline: the two visual.cpp call hooks)
-SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* a_skse)
+SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
-	SKSE::Init(a_skse, { .trampoline = true, .trampolineSize = 64 });
+	SKSE::Init(a_skse, { .logPattern = "[%T.%e] [%t] [%L] %v", .trampoline = true, .trampolineSize = 64 });
+	// names the build and the game version, so a bug report's log shows both
+	logger::info("Plugin {} loaded: {} build on Skyrim {} ({})", SKSE::PluginDeclaration::GetSingleton()->GetVersion().string("."),
+		DANTE_RUNTIME_NAME, REL::Module::get().version().string("."), REL::Module::IsSE() ? "SE" : "AE");
 	Visual::Install();
 	Transform::Install();
 	Luce::Install();

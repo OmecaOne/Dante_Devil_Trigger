@@ -41,8 +41,8 @@ namespace
 			if (!actor) {
 				return;
 			}
-			const float magicka = static_cast<RE::ActorValueOwner*>(actor)->GetActorValue(RE::ActorValue::kMagicka);
-			REX::INFO("{} {:08X}: out of magicka in {} ({:.2f} left, cost {:.2f}/s)", actor->GetName(), a_actor, a_mode ? "SDT" : "DT",
+			const float magicka = actor->AsActorValueOwner()->GetActorValue(RE::ActorValue::kMagicka);
+			logger::info("{} {:08X}: out of magicka in {} ({:.2f} left, cost {:.2f}/s)", actor->GetName(), a_actor, a_mode ? "SDT" : "DT",
 				magicka, Cost::ModeCost(actor, a_mode));
 			Transform::OutOfMagicka(a_actor, a_mode);
 		});
@@ -56,7 +56,7 @@ namespace Cost
 		g_costEffect[a_mode] = a_costEffect;
 		g_settings[a_mode] = a_settings;
 		if (a_log) {
-			REX::INFO("  cost: player {}/s, NPCs {}% of max magicka/s, drain after {} s", a_settings.rate, a_settings.npcPercent,
+			logger::info("  cost: player {}/s, NPCs {}% of max magicka/s, drain after {} s", a_settings.rate, a_settings.npcPercent,
 				a_settings.delay);
 		}
 	}
@@ -67,7 +67,7 @@ namespace Cost
 		if (a_actor->IsPlayerRef()) {
 			return s.rate;
 		}
-		const float max = static_cast<RE::ActorValueOwner*>(a_actor)->GetPermanentActorValue(RE::ActorValue::kMagicka);
+		const float max = a_actor->AsActorValueOwner()->GetPermanentActorValue(RE::ActorValue::kMagicka);
 		return std::max(1.0f, max * s.npcPercent / 100.0f);
 	}
 
@@ -89,7 +89,7 @@ namespace Cost
 		}
 
 		const float rate = Cost::ModeCost(actor, mode);
-		auto*       av = static_cast<RE::ActorValueOwner*>(actor);
+		auto*       av = actor->AsActorValueOwner();
 		bool        send = false;
 		{
 			std::scoped_lock lock(g_lock);
@@ -108,7 +108,7 @@ namespace Cost
 			}
 			if (!state.logged) {
 				state.logged = true;
-				REX::INFO("{} {:08X}: {} drain starts, {:.2f} magicka/s", actor->GetName(), actor->GetFormID(), mode ? "SDT" : "DT", rate);
+				logger::info("{} {:08X}: {} drain starts, {:.2f} magicka/s", actor->GetName(), actor->GetFormID(), mode ? "SDT" : "DT", rate);
 			}
 			const float pay = rate * a_delta;
 			if (av->GetActorValue(RE::ActorValue::kMagicka) >= pay) {

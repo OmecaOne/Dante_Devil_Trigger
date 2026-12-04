@@ -51,6 +51,7 @@ namespace
 		RE::TESForm* uiActi = nullptr;     // JCE_UIacti
 		RE::TESForm* uiNote = nullptr;     // JCE_UInote
 		RE::TESBoundObject* sdtExplosion = nullptr;  // JCE010Intro_expl3
+		RE::SpellItem*      sdtBlast = nullptr;      // dsdtSDTBlastSP: Fire Storm's explosion, Firebolt-level damage to hostiles
 		RE::TESBoundObject* legacyArmor[2]{};        // dsdtarmorA_wings_closed / dsdtarmorB_wings_open (the old version equipped them)
 		RE::BGSListForm*    legacyOutfit = nullptr;  // equippedoutfit: the old version stored the worn armor here (slots 30-60, script-added)
 		RE::TESShout*       shoutA = nullptr;        // dsdtshoutA (DT): taken off the player
@@ -78,7 +79,7 @@ namespace
 			form = raw ? raw->As<T>() : nullptr;
 		}
 		if (!form) {
-			REX::ERROR("transform: form {:03X} not found in {}", a_local, a_file);
+			logger::error("transform: form {:03X} not found in {}", a_local, a_file);
 			a_ok = false;
 		}
 		return form;
@@ -129,7 +130,7 @@ namespace
 			return false;
 		}
 		FindEffect v(a_effect);
-		static_cast<RE::MagicTarget*>(a_actor)->VisitEffects(v);
+		a_actor->AsMagicTarget()->VisitEffects(v);
 		return v.found;
 	}
 
@@ -158,7 +159,7 @@ namespace
 			return;
 		}
 		StripEffects v(a_base);
-		static_cast<RE::MagicTarget*>(a_actor)->VisitEffects(v);
+		a_actor->AsMagicTarget()->VisitEffects(v);
 		for (auto* effect : v.found) {
 			effect->Dispel(true);
 		}
@@ -210,7 +211,7 @@ namespace
 	// current / maximum magicka (0 when the maximum is 0)
 	float MagickaFraction(RE::Actor* a_actor)
 	{
-		auto*       av = static_cast<RE::ActorValueOwner*>(a_actor);
+		auto*       av = a_actor->AsActorValueOwner();
 		const float max = av->GetPermanentActorValue(RE::ActorValue::kMagicka);
 		return max > 0.0f ? av->GetActorValue(RE::ActorValue::kMagicka) / max : 0.0f;
 	}
@@ -253,7 +254,7 @@ namespace
 		const auto handle = vm->GetObjectHandlePolicy()->GetHandleForObject(a_form->GetFormType(), a_form);
 		auto*      args = RE::MakeFunctionArguments(std::forward<Args>(a_args)...);
 		if (!vm->DispatchMethodCall(handle, a_class, a_fn, args, a_callback)) {
-			REX::WARN("transform: {}.{} could not be dispatched", a_class, a_fn);
+			logger::warn("transform: {}.{} could not be dispatched", a_class, a_fn);
 			return false;
 		}
 		return true;
@@ -286,7 +287,7 @@ namespace
 	// mBegin and mEnd are both a flash (crimson light rays, white glow billboard, heat-shimmer refraction plane); mEnd's is sharper (peak
 	// at 33 ms) and is "the pulse". Ending the effect almost at once starts mEnd right away (if the graph lets it cut mBegin short;
 	// otherwise it comes after mBegin, at 0.7 s). The nif's own sound is disabled.
-	// In game: 3 s pulsed after the clip; no limit never pulsed and left the effect on; 0.7 s pulsed ~0.7 s in; 0.1 s showed no pulse.
+	// 0.3 s: the pulse comes right with the clip (much shorter shows none, longer delays it, no limit never ends the effect).
 	constexpr float kTransformVFXSeconds = 0.3f;
 
 	// the transformation flash (dsdtransformVFX) on the actor
@@ -308,7 +309,7 @@ namespace
 	// refScale is in percent; rounded so that grow + shrink gives the old scale back
 	void ScaleBy(RE::Actor* a_actor, float a_factor)
 	{
-		const float percent = std::round(static_cast<float>(a_actor->refScale) * a_factor);
+		const float percent = std::round(static_cast<float>(a_actor->GetReferenceRuntimeData().refScale) * a_factor);
 		a_actor->SetScale(percent / 100.0f);
 	}
 
@@ -348,7 +349,7 @@ namespace
 			return false;
 		}
 		Cast(a_actor, g.introCancel);
-		REX::INFO("{} {:08X}: transformation clip cut", Name(a_actor), a_actor->GetFormID());
+		logger::info("{} {:08X}: transformation clip cut", Name(a_actor), a_actor->GetFormID());
 		return true;
 	}
 
@@ -371,9 +372,9 @@ namespace
 			}
 			const int attempt = kIdleTries - a_tries + 1;
 			if (a_ok) {
-				REX::INFO("{} {:08X}: untransform animation started (PlayIdle try {})", Name(a), a_id, attempt);
+				logger::info("{} {:08X}: untransform animation started (PlayIdle try {})", Name(a), a_id, attempt);
 			} else if (a_tries > 1) {
-				REX::INFO("{} {:08X}: untransform animation refused (PlayIdle try {}), retrying", Name(a), a_id, attempt);
+				logger::info("{} {:08X}: untransform animation refused (PlayIdle try {}), retrying", Name(a), a_id, attempt);
 				Later(100, [a_id, a_mode, a_tries]() {
 					if (auto* b = RE::TESForm::LookupByID<RE::Actor>(a_id); b && !b->IsDead() && !Has(b, g.cancelEffect[a_mode])) {
 						Cast(b, g.cancelSpell[a_mode]);
@@ -381,7 +382,7 @@ namespace
 					WaitForCancelMarker(a_id, a_mode, kMarkerWaits, a_tries - 1);
 				});
 			} else {
-				REX::WARN("{} {:08X}: untransform animation refused {} times, given up", Name(a), a_id, kIdleTries);
+				logger::warn("{} {:08X}: untransform animation refused {} times, given up", Name(a), a_id, kIdleTries);
 			}
 		});
 		CallMethodCB(actor, "Actor", "PlayIdle", callback, static_cast<RE::TESIdleForm*>(g.combatIdle));
@@ -399,9 +400,9 @@ namespace
 				Later(50, [a_id, a_mode, a_waits, a_tries]() { WaitForCancelMarker(a_id, a_mode, a_waits - 1, a_tries); });
 				return;
 			}
-			REX::WARN("{} {:08X}: cancel marker not on after {} ms; idle played anyway", Name(actor), a_id, kMarkerWaits * 50);
+			logger::warn("{} {:08X}: cancel marker not on after {} ms; idle played anyway", Name(actor), a_id, kMarkerWaits * 50);
 		} else {
-			REX::INFO("{} {:08X}: cancel marker on after {} ms", Name(actor), a_id, (kMarkerWaits - a_waits) * 50);
+			logger::info("{} {:08X}: cancel marker on after {} ms", Name(actor), a_id, (kMarkerWaits - a_waits) * 50);
 		}
 		TryUntransformIdle(a_id, a_mode, a_tries);
 	}
@@ -424,7 +425,7 @@ namespace
 	// activation cost; on refusal: sound, SDT intro clip cut, notification for the player
 	bool PayActivation(RE::Actor* a_actor, int a_mode)
 	{
-		auto*       av = static_cast<RE::ActorValueOwner*>(a_actor);
+		auto*       av = a_actor->AsActorValueOwner();
 		const float cost = Cost::ModeCost(a_actor, a_mode);
 		if (av->GetActorValue(RE::ActorValue::kMagicka) >= cost) {
 			av->DamageActorValue(RE::ActorValue::kMagicka, cost);
@@ -435,7 +436,7 @@ namespace
 		if (a_actor->IsPlayerRef()) {
 			Notify(a_mode ? "Sin Devil Trigger: Not enough Magicka" : "Devil Trigger: Not enough Magicka");
 		}
-		REX::INFO("{} {:08X}: {} refused, {:.1f} magicka < cost {:.1f}", Name(a_actor), a_actor->GetFormID(), a_mode ? "SDT" : "DT",
+		logger::info("{} {:08X}: {} refused, {:.1f} magicka < cost {:.1f}", Name(a_actor), a_actor->GetFormID(), a_mode ? "SDT" : "DT",
 			av->GetActorValue(RE::ActorValue::kMagicka), cost);
 		return false;
 	}
@@ -466,7 +467,7 @@ namespace
 			PlaySound(g.outOfMana, a_actor);
 		}
 		const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-		REX::INFO("{} {:08X}: untransform (was {}), {:.1f} ms", Name(a_actor), a_actor->GetFormID(), sdt ? "SDT" : dt ? "DT" : "nothing", ms);
+		logger::info("{} {:08X}: untransform (was {}), {:.1f} ms", Name(a_actor), a_actor->GetFormID(), sdt ? "SDT" : dt ? "DT" : "nothing", ms);
 	}
 
 	// DT (also from SDT)
@@ -487,7 +488,7 @@ namespace
 			ShrinkSDT(a_actor);
 		}
 		PlaySound(g.dtOnVoice, a_actor);
-		REX::INFO("{} {:08X}: DT{}", Name(a_actor), a_actor->GetFormID(), sdt ? " (from SDT)" : "");
+		logger::info("{} {:08X}: DT{}", Name(a_actor), a_actor->GetFormID(), sdt ? " (from SDT)" : "");
 	}
 
 	// SDT: the ability, explosion and growth come 0.4 s after the sound
@@ -509,13 +510,16 @@ namespace
 			if (g.sdtExplosion) {
 				actor->PlaceObjectAtMe(g.sdtExplosion, false);
 			}
+			if (g.sdtBlast) {
+				Cast(actor, g.sdtBlast);  // scorched ground + fire damage to hostiles around
+			}
 			const bool sdt = Has(actor, g.mode[1]);
 			actor->AddSpell(g.modeSpell[1]);
 			actor->RemoveSpell(g.modeSpell[0]);
 			if (!sdt) {
 				GrowSDT(actor);
 			}
-			REX::INFO("{} {:08X}: SDT", Name(actor), id);
+			logger::info("{} {:08X}: SDT", Name(actor), id);
 		});
 	}
 
@@ -530,7 +534,7 @@ namespace
 			return;
 		}
 		g_ending.insert(id);
-		REX::INFO("{} {:08X}: {} ends ({})", Name(a_actor), id, mode ? "SDT" : "DT", a_why);
+		logger::info("{} {:08X}: {} ends ({})", Name(a_actor), id, mode ? "SDT" : "DT", a_why);
 		Cast(a_actor, g.vfxExp);
 		Stage0(a_actor, true);
 		if (a_animate) {
@@ -618,10 +622,10 @@ namespace
 
 	// ===== Tap / hold shout =====
 	//
-	// State-based (2026-11-26, user design): every press of the shout key with shout C equipped picks the transition from the
+	// State-based: every press of the shout key with shout C equipped picks the transition from the
 	// player's mode at that moment (TransitionFor): SDT: tap -> DT, hold -> base; DT: tap -> base, hold -> SDT; neither: tap -> DT,
 	// hold -> SDT. The DLL casts that clip's request marker at the press (tap) and swaps it once the key has been held for
-	// sdtholdtime (INI, default 0.25 s; capped below the engine's own release at the last word, fShoutTime2 0.45 s: HoldSeconds).
+	// sdtholdtime (INI, default 0.25 s; HoldSeconds).
 	// Each OAR section plays for the player's shout C only with its own request, and the stage + VFX follow the request, not the
 	// clip's on/off toggle. A press while a transformation clip plays after its stage ran ends that clip (CutClipForPress) and its
 	// request waits for the clip's end; a press before the stage ran is ignored. One transformation per press: ShoutClipAllowed.
@@ -641,23 +645,23 @@ namespace
 	// main thread: a transformation clip of the player's shout C started; false = a second shout of the same key press (ignored)
 	bool ShoutClipAllowed(RE::Actor* a_actor, const char* a_clipName)
 	{
-		if (!a_actor->IsPlayerRef() || a_actor->selectedPower != g.shoutC) {
+		if (!a_actor->IsPlayerRef() || a_actor->GetActorRuntimeData().selectedPower != g.shoutC) {
 			return true;
 		}
 		const auto press = g_press.load();
 		if (g_pressFired.load() == press) {
-			REX::INFO("hold shout: {} clip is a second shout of the same key press; ignored", a_clipName);
+			logger::info("hold shout: {} clip is a second shout of the same key press; ignored", a_clipName);
 			return false;
 		}
 		g_pressFired = press;
 		return true;
 	}
 
-	// seconds held for a hold (INI sdtholdtime; any thread). No engine cap: shout C no longer goes through the engine's shout,
-	// whose auto-release at the last word (fShoutTime2 0.45 s) made any threshold above ~0.35 s give DT.
+	// seconds held for a hold (INI sdtholdtime; any thread). No engine cap: shout C doesn't go through the engine's shout,
+	// whose auto-release at the last word (fShoutTime2 0.45 s) would end longer holds.
 	float HoldSeconds() { return std::clamp(g_holdSeconds.load(), 0.05f, 1.5f); }
 
-	void LogHoldSeconds(const char* a_why) { REX::INFO("hold shout ({}): hold after {:.2f} s (INI sdtholdtime)", a_why, HoldSeconds()); }
+	void LogHoldSeconds(const char* a_why) { logger::info("hold shout ({}): hold after {:.2f} s (INI sdtholdtime)", a_why, HoldSeconds()); }
 
 	// ===== Clips (trigger) =====
 	//
@@ -729,7 +733,7 @@ namespace
 		const int mode = ModeOf(a_actor);
 		if (a_request) {
 			if ((a_clip == kDTOn && mode == 0) || (a_clip == kSDTOn && mode == 1) || ((a_clip == kDTOff || a_clip == kSDTOff) && mode < 0)) {
-				REX::INFO("{}: requested {} clip, but the mode is already {}; no stage", Name(a_actor), kClipName[a_clip], ModeName(mode));
+				logger::info("{}: requested {} clip, but the mode is already {}; no stage", Name(a_actor), kClipName[a_clip], ModeName(mode));
 				return;
 			}
 			switch (a_clip) {
@@ -773,7 +777,7 @@ namespace
 	void SendExhale(std::uint32_t a_press);
 	void RetryExhale(std::uint32_t a_press, const char* a_why);
 
-	// the user's table: SDT: tap -> DT, hold -> base; DT: tap -> base, hold -> SDT; neither: tap -> DT, hold -> SDT
+	// SDT: tap -> DT, hold -> base; DT: tap -> base, hold -> SDT; neither: tap -> DT, hold -> SDT
 	int TransitionFor(int a_mode, bool a_hold)
 	{
 		switch (a_mode) {
@@ -803,7 +807,7 @@ namespace
 	void DecidePress(std::uint32_t a_press, bool a_hold)
 	{
 		auto* player = RE::PlayerCharacter::GetSingleton();
-		if (!player || a_press != g_press.load() || player->selectedPower != g.shoutC) {
+		if (!player || a_press != g_press.load() || player->GetActorRuntimeData().selectedPower != g.shoutC) {
 			return;
 		}
 		const int mode = ModeOf(player);
@@ -811,13 +815,13 @@ namespace
 		g_reqPress = a_press;
 		ApplyRequest(player);
 		g_retries = 0;
-		REX::INFO("hold shout: {} in {} -> {} clip", a_hold ? "hold" : "tap", ModeName(mode), kClipName[g_reqClip]);
+		logger::info("hold shout: {} in {} -> {} clip", a_hold ? "hold" : "tap", ModeName(mode), kClipName[g_reqClip]);
 		Later(30, [a_press]() { SendExhale(a_press); });
 	}
 
 	// main thread: the engine's own events for a released shout (shoutStart again in case a cut left the graph outside the shout
-	// state). Refused = the graph still sits in a shout exhale (an untracked or wrong clip, 2026-11-26 02:17 log: every press in
-	// DT refused for seconds): RetryExhale.
+	// state). Refused = the graph still sits in a shout exhale (an untracked or wrong clip; every press
+	// would be refused for seconds): RetryExhale.
 	void SendExhale(std::uint32_t a_press)
 	{
 		auto* p = RE::PlayerCharacter::GetSingleton();
@@ -827,7 +831,7 @@ namespace
 		const bool  start = p->NotifyAnimationGraph("shoutStart");
 		const char* exhale = p->IsWeaponDrawn() ? "CombatReady_BreathExhaleShort" : "MT_BreathExhaleShort";
 		const bool  ok = p->NotifyAnimationGraph(exhale);
-		REX::INFO("hold shout: shoutStart {}, {} {}", start ? "accepted" : "refused", exhale, ok ? "accepted" : "refused");
+		logger::info("hold shout: shoutStart {}, {} {}", start ? "accepted" : "refused", exhale, ok ? "accepted" : "refused");
 		if (!ok) {
 			RetryExhale(a_press, "exhale refused");
 		}
@@ -842,11 +846,11 @@ namespace
 			return;
 		}
 		if (++g_retries > kMaxRetries) {
-			REX::WARN("hold shout: {}; gave up after {} retries", a_why, kMaxRetries);
+			logger::warn("hold shout: {}; gave up after {} retries", a_why, kMaxRetries);
 			return;
 		}
 		const bool stop = p->NotifyAnimationGraph("shoutStop");
-		REX::INFO("hold shout: {}; shoutStop {}, retry {} in {} ms", a_why, stop ? "accepted" : "refused", g_retries, kRetryMs);
+		logger::info("hold shout: {}; shoutStop {}, retry {} in {} ms", a_why, stop ? "accepted" : "refused", g_retries, kRetryMs);
 		Later(kRetryMs, [a_press]() { SendExhale(a_press); });
 	}
 
@@ -865,7 +869,7 @@ namespace
 		if (actor->IsPlayerRef() && g_playerClip) {
 			g_playerClipFired = true;  // from now on a new shout press cuts the clip
 		}
-		REX::INFO("{} {:08X}: {} clip {}{}", Name(actor), a_actor, kClipName[it->second.clip], a_when,
+		logger::info("{} {:08X}: {} clip {}{}", Name(actor), a_actor, kClipName[it->second.clip], a_when,
 			it->second.request ? " (requested)" : "");
 		RunPayload(actor, it->second.clip, it->second.request);
 	}
@@ -877,14 +881,14 @@ namespace
 		if (!actor) {
 			return;
 		}
-		const bool playerC = actor->IsPlayerRef() && actor->selectedPower == g.shoutC;
+		const bool playerC = actor->IsPlayerRef() && actor->GetActorRuntimeData().selectedPower == g.shoutC;
 		bool       request = playerC && Has(actor, g.request[a_clip]);  // a save restores the request marker with the clip
 		if (!a_fromSave) {
 			if (playerC) {
 				// only the clip the current press asked for (a cut clip that restarts, or a section switch, doesn't count)
 				request = a_clip == g_reqClip && g_reqPress == g_press.load();
 				if (!request) {
-					REX::INFO("hold shout: {} clip doesn't match the request ({}); ignored", kClipName[a_clip],
+					logger::info("hold shout: {} clip doesn't match the request ({}); ignored", kClipName[a_clip],
 						g_reqClip >= 0 ? kClipName[g_reqClip] : "none");
 					// the press is decided but a wrong clip plays (OAR kept an old replacement): it would hold the shout
 					// state for its whole length, refusing every press. Cut it and send the exhale again.
@@ -905,7 +909,7 @@ namespace
 			g_playerClip = true;
 		}
 		if (a_fromSave) {
-			REX::INFO("{} {:08X}: {} clip marker came from the save; stage runs at the payload time", Name(actor), a_actor,
+			logger::info("{} {:08X}: {} clip marker came from the save; stage runs at the payload time", Name(actor), a_actor,
 				kClipName[a_clip]);
 		}
 		Later(kPayloadMs[a_clip], [a_actor, token]() { FireClip(a_actor, token, "at the payload time"); });
@@ -1075,7 +1079,7 @@ namespace
 			return;
 		}
 		const bool accepted = player->NotifyAnimationGraph("shoutStop");
-		REX::INFO("hold shout: press during the clip after its stage: clip cut (shoutStop {})", accepted ? "accepted" : "refused");
+		logger::info("hold shout: press during the clip after its stage: clip cut (shoutStop {})", accepted ? "accepted" : "refused");
 	}
 
 	// main thread: a new press (not ignored): cut a running clip, else start the inhale like the engine does at a shout press
@@ -1090,7 +1094,7 @@ namespace
 			return;
 		}
 		const bool ok = player->NotifyAnimationGraph("shoutStart");
-		REX::INFO("hold shout: pressed in {}, shoutStart {}", ModeName(ModeOf(player)), ok ? "accepted" : "refused");
+		logger::info("hold shout: pressed in {}, shoutStart {}", ModeName(ModeOf(player)), ok ? "accepted" : "refused");
 	}
 
 	// Input thread, shout button with shout C equipped. The engine never gets these events (the hook returns false): shout C
@@ -1106,7 +1110,7 @@ namespace
 			g_marked = false;
 			if (g_playerClip && !g_playerClipFired) {
 				g_deadPress = true;
-				REX::INFO("hold shout: pressed during a transformation clip before its stage; ignored");
+				logger::info("hold shout: pressed during a transformation clip before its stage; ignored");
 				return;
 			}
 			g_deadPress = false;
@@ -1119,18 +1123,18 @@ namespace
 			if (a_button->IsUp()) {
 				g_keyDown = false;
 				g_deadPress = false;
-				REX::INFO("hold shout: released after {:.2f} s (ignored press)", held);
+				logger::info("hold shout: released after {:.2f} s (ignored press)", held);
 			}
 			return;
 		}
 		const auto press = g_press.load();
 		if (a_button->IsHeld() && !g_marked && held >= HoldSeconds()) {
 			g_marked = true;
-			REX::INFO("hold shout: held {:.2f} s", held);
+			logger::info("hold shout: held {:.2f} s", held);
 			SKSE::GetTaskInterface()->AddTask([press]() { DecidePress(press, true); });
 		} else if (a_button->IsUp()) {
 			g_keyDown = false;
-			REX::INFO("hold shout: released after {:.2f} s", held);
+			logger::info("hold shout: released after {:.2f} s", held);
 			if (!g_marked) {
 				g_marked = true;
 				SKSE::GetTaskInterface()->AddTask([press]() { DecidePress(press, false); });
@@ -1147,7 +1151,7 @@ namespace
 			if (auto* button = a_event ? a_event->AsButtonEvent() : nullptr;
 				g_ready && button && button->QUserEvent() == RE::UserEvents::GetSingleton()->shout) {
 				auto* player = RE::PlayerCharacter::GetSingleton();
-				if (player && player->selectedPower == g.shoutC) {
+				if (player && player->GetActorRuntimeData().selectedPower == g.shoutC) {
 					OnShoutButton(button);
 					return false;
 				}
@@ -1185,7 +1189,7 @@ namespace
 					if (a->IsPlayerRef()) {
 						EndMode(a, false, "dying");
 					} else {
-						REX::INFO("{} {:08X}: dying, mode removed", Name(a), id);
+						logger::info("{} {:08X}: dying, mode removed", Name(a), id);
 						RemoveModes(a);
 					}
 				});
@@ -1201,7 +1205,7 @@ namespace
 				const auto id = actor->GetFormID();
 				SKSE::GetTaskInterface()->AddTask([id]() {
 					if (auto* a = RE::TESForm::LookupByID<RE::Actor>(id); a && ModeOf(a) >= 0) {
-						REX::INFO("{} {:08X}: cell detached, mode removed", Name(a), id);
+						logger::info("{} {:08X}: cell detached, mode removed", Name(a), id);
 						RemoveModes(a);
 					}
 				});
@@ -1230,7 +1234,7 @@ namespace
 				RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> none;
 				vm->DispatchStaticCall("Game", "TeachWord", RE::MakeFunctionArguments(static_cast<RE::TESWordOfPower*>(word)), none);
 				vm->DispatchStaticCall("Game", "UnlockWord", RE::MakeFunctionArguments(static_cast<RE::TESWordOfPower*>(word)), none);
-				REX::INFO("transform: word {:08X} taught and unlocked", word->GetFormID());
+				logger::info("transform: word {:08X} taught and unlocked", word->GetFormID());
 			}));
 			vm->DispatchStaticCall("Game", "IsWordUnlocked", RE::MakeFunctionArguments(static_cast<RE::TESWordOfPower*>(word)), callback);
 		}
@@ -1280,7 +1284,7 @@ namespace
 			}
 		}
 		a_player->SetScale(1.0f);
-		REX::INFO("transform: legacy DT armor removed ({} kind(s), worn {}), {} stored item(s) re-equipped, scale 1", inv.size(), worn, restored);
+		logger::info("transform: legacy DT armor removed ({} kind(s), worn {}), {} stored item(s) re-equipped, scale 1", inv.size(), worn, restored);
 	}
 }
 
@@ -1295,11 +1299,11 @@ namespace Transform
 		ScriptEffectStart::func = vtbl.write_vfunc(0x14, ScriptEffectStart::thunk);
 		ScriptEffectFinish::func = vtbl.write_vfunc(0x15, ScriptEffectFinish::thunk);
 		ScriptEffectUpdate::func = vtbl.write_vfunc(0x4, ScriptEffectUpdate::thunk);
-		REX::INFO("transform: hooked ScriptEffect::Start/Finish/Update");
+		logger::info("transform: hooked ScriptEffect::Start/Finish/Update");
 
 		REL::Relocation<std::uintptr_t> shoutVtbl{ RE::VTABLE_ShoutHandler[0] };
 		ShoutHandlerCanProcess::func = shoutVtbl.write_vfunc(0x1, ShoutHandlerCanProcess::thunk);
-		REX::INFO("transform: hooked ShoutHandler::CanProcess");
+		logger::info("transform: hooked ShoutHandler::CanProcess");
 		return true;
 	}
 
@@ -1355,12 +1359,13 @@ namespace Transform
 		g.uiActi = Lookup<RE::TESForm>(0x8E9, kJCE, optional);
 		g.uiNote = Lookup<RE::TESForm>(0x8EB, kJCE, optional);
 		g.sdtExplosion = Lookup<RE::TESBoundObject>(0x890, kJCE, optional);
+		g.sdtBlast = Lookup<RE::SpellItem>(0x884, kPlugin, optional);
 		if (RE::TESDataHandler::GetSingleton()->LookupModByName(kLegacyArmorPlugin)) {  // only on setups that still load the 1.0.x plugin
 			g.legacyArmor[0] = Lookup<RE::TESBoundObject>(0x806, kLegacyArmorPlugin, optional);
 			g.legacyArmor[1] = Lookup<RE::TESBoundObject>(0x80C, kLegacyArmorPlugin, optional);
 		}
 		if (!ok) {
-			REX::ERROR("transform: forms missing; transformations are off");
+			logger::error("transform: forms missing; transformations are off");
 			return false;
 		}
 		auto* events = RE::ScriptEventSourceHolder::GetSingleton();
@@ -1368,7 +1373,7 @@ namespace Transform
 		events->AddEventSink<RE::TESCellAttachDetachEvent>(EventSink::GetSingleton());
 		g_ready = true;
 		LogHoldSeconds("load");
-		REX::INFO("transform: ready");
+		logger::info("transform: ready");
 		return true;
 	}
 

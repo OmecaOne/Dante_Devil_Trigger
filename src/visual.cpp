@@ -1,5 +1,6 @@
 // Visual-only transformation. Design and engine facts from Fitting Room 1.2.0 (maartenharms/fitting-room, GPL-3, BipedHooks.cpp,
-// REAugments.cpp, BipedPost.cpp); IDs and offsets checked on 1.7.104.
+// REAugments.cpp, BipedPost.cpp, VersionCheck.cpp). AE IDs below; the (SE, AE) pairs are in the code.
+// AE IDs and offsets checked on 1.7.104, SE ones taken from Fitting Room (measured there on 1.5.97).
 //
 // - The engine rebuilds an actor's equipment 3D in ID 24725 (equip change, load, cell change, race menu, UpdateEquipment). At +0x1EF it
 //   calls ID 16096 with the worn-armor visitor (vtable ID 195851, loaded by a lea right before the call); that pass stages every worn
@@ -51,7 +52,7 @@ namespace Visual
 		bool ApplyArmorAddon(RE::TESObjectARMO* a_armor, RE::TESRace* a_race, const RE::BSTSmartPointer<RE::BipedAnim>& a_holder, bool a_female)
 		{
 			using func_t = bool (*)(RE::TESObjectARMO*, RE::TESRace*, const void*, bool);
-			static REL::Relocation<func_t> func{ REL::ID(17792) };
+			static REL::Relocation<func_t> func{ REL::RelocationID(17392, 17792) };
 			return func(a_armor, a_race, &a_holder, a_female);
 		}
 
@@ -59,14 +60,14 @@ namespace Visual
 		void SetEquipFlag(RE::AIProcess* a_process)
 		{
 			using func_t = void (*)(RE::AIProcess*, std::uint8_t);
-			static REL::Relocation<func_t> func{ REL::ID(39907) };
+			static REL::Relocation<func_t> func{ REL::RelocationID(38867, 39907) };
 			func(a_process, 1);
 		}
 
 		void UpdateEquipment(RE::AIProcess* a_process, RE::Actor* a_actor)
 		{
 			using func_t = void (*)(RE::AIProcess*, RE::Actor*);
-			static REL::Relocation<func_t> func{ REL::ID(39395) };
+			static REL::Relocation<func_t> func{ REL::RelocationID(38404, 39395) };
 			func(a_process, a_actor);
 		}
 
@@ -276,7 +277,7 @@ namespace Visual
 					const auto head = SetHeadHidden(actor, true);
 					if (a_step > 0 && head.changed > 0) {
 						const int ms = a_step <= kFastSteps ? a_step * 50 : kFastSteps * 50 + (a_step - kFastSteps) * 250;
-						REX::INFO("visual: {:08X} head: {} node(s) visible again ~{} ms after the pass, re-hidden: {}", actor->GetFormID(),
+						logger::info("visual: {:08X} head: {} node(s) visible again ~{} ms after the pass, re-hidden: {}", actor->GetFormID(),
 							head.changed, ms, head.names);
 					}
 				}
@@ -342,7 +343,7 @@ namespace Visual
 					continue;
 				}
 				auto* armor = entry->object->As<RE::TESObjectARMO>();
-				const auto mask = armor ? std::to_underlying(armor->GetSlotMask()) : 0u;
+				const auto mask = armor ? armor->GetSlotMask().underlying() : 0u;
 				for (std::uint32_t bit = 0; bit < 32; ++bit) {
 					if ((mask >> bit & 1u) && !r.armor[bit]) {
 						r.armor[bit] = armor;
@@ -425,7 +426,7 @@ namespace Visual
 				// again from timed tasks (QueueHide): every 50 ms for 1 s, then every 250 ms up to 10 s
 				QueueHide(a_actor->GetHandle(), firstPerson, hide, a_generation);
 				if (!firstPerson) {
-					REX::INFO("visual: {:08X} head nodes hidden: {}", a_actor->GetFormID(), headNodes);
+					logger::info("visual: {:08X} head nodes hidden: {}", a_actor->GetFormID(), headNodes);
 				}
 			}
 			{
@@ -437,10 +438,10 @@ namespace Visual
 					state.headHidden = staged != 0;
 				}
 			}
-			REX::INFO("visual: {:08X} '{}' {} pass: {} {} staged 0x{:08X} (ApplyArmorAddon {}), hidden 0x{:08X}", a_actor->GetFormID(),
+			logger::info("visual: {:08X} '{}' {} pass: {} {} staged 0x{:08X} (ApplyArmorAddon {}), hidden 0x{:08X}", a_actor->GetFormID(),
 				a_actor->GetName(), firstPerson ? "1st" : "3rd", a_costume == Costume::kDT ? "DT" : "SDT", costume->GetName(), staged, ok, hide);
 			if (!staged) {
-				REX::WARN("visual: the costume has no armature for race {:08X} '{}'; actor left as it is", race->GetFormID(), race->GetName());
+				logger::warn("visual: the costume has no armature for race {:08X} '{}'; actor left as it is", race->GetFormID(), race->GetName());
 			}
 		}
 
@@ -455,7 +456,7 @@ namespace Visual
 			{
 				const auto ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 				if (actor && ms > 3.0) {
-					REX::INFO("visual: {:08X} {} pass ({}) took {:.1f} ms", actor->GetFormID(), view == 1 ? "1st" : "3rd", what, ms);
+					logger::info("visual: {:08X} {} pass ({}) took {:.1f} ms", actor->GetFormID(), view == 1 ? "1st" : "3rd", what, ms);
 				}
 			}
 		};
@@ -554,7 +555,7 @@ namespace Visual
 					if (lastActor != owner->GetFormID() || lastMask != mask) {
 						lastActor = owner->GetFormID();
 						lastMask = mask;
-						REX::INFO("visual: {:08X} worn mask {:08X} -> {:08X}", lastActor, real, mask);
+						logger::info("visual: {:08X} worn mask {:08X} -> {:08X}", lastActor, real, mask);
 					}
 					return mask;
 				}
@@ -564,6 +565,14 @@ namespace Visual
 		}
 
 		// ===== Install checks =====
+		// (SE, AE) ID pairs from Fitting Room's VersionCheck.cpp. The byte offsets are hints measured on SE 1.5.97 and AE 1.6.1170/1.7.104;
+		// if the hint isn't the expected call, the parent function is scanned for it (other AE builds may move it).
+
+		constexpr REL::RelocationID kWornPassParent{ 24231, 24725 };   // equipment 3D rebuild (AE: the SE wrapper is inlined)
+		constexpr REL::RelocationID kWornPassVisit{ 15856, 16096 };    // InventoryChanges::ExecuteVisitorOnWorn
+		constexpr REL::RelocationID kWornVisitorVtbl{ 241890, 195851 };
+		constexpr REL::RelocationID kWornMaskParent{ 24220, 24724 };   // head part update
+		constexpr REL::RelocationID kGetWornMask{ 15806, 16044 };      // InventoryChanges::GetWornMask
 
 		// destination of the E8 call at a_site
 		std::uintptr_t CallTarget(std::uintptr_t a_site)
@@ -573,7 +582,7 @@ namespace Visual
 
 		bool InExe(std::uintptr_t a_addr)
 		{
-			const auto base = static_cast<std::uintptr_t>(REX::FModule::GetExecutingModule().GetBaseAddress());
+			const auto base = REL::Module::get().base();
 			return a_addr >= base && a_addr < base + 0x4000000u;
 		}
 
@@ -591,37 +600,52 @@ namespace Visual
 			return false;
 		}
 
-		// the hook site is a call to the expected function (or to another plugin's hook, which we chain)
-		bool CheckCallSite(const char* a_name, std::uintptr_t a_site, std::uint64_t a_calleeID)
+		// The call to a_callee inside a_parent (with a lea of a_anchor before it, if given). The hint first, where another plugin's
+		// hook is chained; else the only matching call in the parent's first 0x600 bytes. 0 = not found: the override stays off.
+		std::uintptr_t LocateCall(const char* a_name, REL::RelocationID a_parent, std::ptrdiff_t a_hint, REL::RelocationID a_callee,
+			std::uintptr_t a_anchor)
 		{
-			const REL::ID a_callee{ a_calleeID };
-			if (*reinterpret_cast<const std::uint8_t*>(a_site) != 0xE8) {
-				REX::ERROR("visual: {}: no call at the hook site (byte {:02X}); visual override disabled", a_name,
-					*reinterpret_cast<const std::uint8_t*>(a_site));
-				return false;
+			const auto parent = a_parent.address();
+			const auto callee = a_callee.address();
+			const auto hint = parent + a_hint;
+			const auto anchored = [&](std::uintptr_t a_site) { return !a_anchor || LeaBefore(a_site, a_anchor); };
+
+			if (*reinterpret_cast<const std::uint8_t*>(hint) == 0xE8 && anchored(hint)) {
+				const auto target = CallTarget(hint);
+				if (target == callee) {
+					return hint;
+				}
+				if (!InExe(target)) {
+					logger::warn("visual: {}: already hooked by another plugin (target {:X}); chaining", a_name, target);
+					return hint;
+				}
 			}
-			const auto target = CallTarget(a_site);
-			if (target == a_callee.address()) {
-				return true;
+			std::uintptr_t found = 0;
+			int            hits = 0;
+			for (std::uintptr_t p = parent; p < parent + 0x600; ++p) {
+				if (*reinterpret_cast<const std::uint8_t*>(p) == 0xE8 && CallTarget(p) == callee && anchored(p)) {
+					found = p;
+					++hits;
+				}
 			}
-			if (InExe(target)) {
-				const std::uint64_t rva = target - static_cast<std::uintptr_t>(REX::FModule::GetExecutingModule().GetBaseAddress());
-				REX::ERROR("visual: {}: the call goes to exe rva {:X}, not ID {}; visual override disabled", a_name, rva, a_calleeID);
-				return false;
+			if (hits != 1) {
+				logger::error("visual: {}: no call at +0x{:X} and {} matching call(s) in the function; visual override disabled", a_name,
+					a_hint, hits);
+				return 0;
 			}
-			REX::WARN("visual: {}: already hooked by another plugin (target {:X}); chaining", a_name, target);
-			return true;
+			logger::info("visual: {}: call found at +0x{:X} (hint +0x{:X})", a_name, found - parent, a_hint);
+			return found;
 		}
 
 		// another plugin that replaces the head part update wouldn't ask our worn mask
 		void ReportHeadFunction()
 		{
-			const auto  entry = REL::ID(24724).address();
+			const auto  entry = kWornMaskParent.address();
 			const auto* b = reinterpret_cast<const std::uint8_t*>(entry);
 			if (b[0] == 0xE9 || (b[0] == 0xFF && b[1] == 0x25)) {
-				REX::WARN("visual: ID 24724 (head part update) starts with a jump ({:02X} {:02X}): another plugin replaced it", b[0], b[1]);
+				logger::warn("visual: head part update starts with a jump ({:02X} {:02X}): another plugin replaced it", b[0], b[1]);
 			} else {
-				REX::INFO("visual: ID 24724 entry unpatched ({:02X} {:02X} {:02X} {:02X})", b[0], b[1], b[2], b[3]);
+				logger::info("visual: head part update entry unpatched ({:02X} {:02X} {:02X} {:02X})", b[0], b[1], b[2], b[3]);
 			}
 		}
 	}
@@ -630,21 +654,18 @@ namespace Visual
 
 	bool Install()
 	{
-		const REL::Relocation<std::uintptr_t> passSite{ REL::ID(24725), 0x1EF };
-		const REL::Relocation<std::uintptr_t> maskSite{ REL::ID(24724), 0x80 };
-		g_wornVisitorVtbl = REL::ID(195851).address();
-		if (!CheckCallSite("worn pass (24725+0x1EF)", passSite.address(), 16096) ||
-			!CheckCallSite("worn mask (24724+0x80)", maskSite.address(), 16044)) {
+		g_wornVisitorVtbl = kWornVisitorVtbl.address();
+		const auto passSite = LocateCall("worn pass", kWornPassParent, REL::Relocate<std::ptrdiff_t>(0x81, 0x1EF), kWornPassVisit,
+			g_wornVisitorVtbl);
+		const auto maskSite = LocateCall("worn mask", kWornMaskParent, REL::Relocate<std::ptrdiff_t>(0x7C, 0x80), kGetWornMask, 0);
+		if (!passSite || !maskSite) {
 			return false;
 		}
-		if (!LeaBefore(passSite.address(), g_wornVisitorVtbl)) {
-			REX::ERROR("visual: the worn visitor (vtable ID 195851) isn't loaded before 24725+0x1EF; visual override disabled");
-			return false;
-		}
-		auto& trampoline = REL::GetTrampoline();
-		g_origVisitWorn = reinterpret_cast<VisitWorn_t>(trampoline.write_call<5>(passSite.address(), WornPass));
-		g_origGetWornMask = reinterpret_cast<GetWornMask_t>(trampoline.write_call<5>(maskSite.address(), WornMask));
-		REX::INFO("visual: hooks installed (worn pass 24725+0x1EF, worn mask 24724+0x80)");
+		auto& trampoline = SKSE::GetTrampoline();
+		g_origVisitWorn = reinterpret_cast<VisitWorn_t>(trampoline.write_call<5>(passSite, WornPass));
+		g_origGetWornMask = reinterpret_cast<GetWornMask_t>(trampoline.write_call<5>(maskSite, WornMask));
+		logger::info("visual: hooks installed (worn pass {}+0x{:X}, worn mask {}+0x{:X})", kWornPassParent.id(),
+			passSite - kWornPassParent.address(), kWornMaskParent.id(), maskSite - kWornMaskParent.address());
 		return true;
 	}
 
@@ -654,7 +675,7 @@ namespace Visual
 		for (int i = 0; i < 2; ++i) {
 			g_costumes[i] = RE::TESDataHandler::GetSingleton()->LookupForm<RE::TESObjectARMO>(kCostumeIDs[i], kPlugin);
 			if (!g_costumes[i]) {
-				REX::ERROR("visual: costume armor {:03X} not found in {}", kCostumeIDs[i], kPlugin);
+				logger::error("visual: costume armor {:03X} not found in {}", kCostumeIDs[i], kPlugin);
 			}
 		}
 	}
@@ -677,9 +698,9 @@ namespace Visual
 				it->second.costume = a_costume;  // kept until the next pass has shown the hidden slots again
 			}
 		}
-		REX::INFO("visual: {:08X} '{}' costume -> {}", a_actor->GetFormID(), a_actor->GetName(),
+		logger::info("visual: {:08X} '{}' costume -> {}", a_actor->GetFormID(), a_actor->GetName(),
 			a_costume == Costume::kDT ? "DT" : a_costume == Costume::kSDT ? "SDT" : "none");
-		auto* process = a_actor->currentProcess;
+		auto* process = a_actor->GetActorRuntimeData().currentProcess;
 		if (!process || !process->middleHigh || !a_actor->Get3D(false)) {
 			return;  // not loaded: the next load runs the pass
 		}

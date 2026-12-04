@@ -70,12 +70,13 @@ namespace Menu
 {
 	void Register()
 	{
-		if (!SKSEMenuFramework::IsInstalled()) {
-			REX::INFO("menu: SKSE Menu Framework not installed; no settings page");
+		// IsInstalled() only checks the file; on a runtime the framework doesn't support, SKSE doesn't load it and every call is a no-op.
+		if (!SKSEMenuFramework::IsInstalled() || !REX::W32::GetModuleHandleW(L"SKSEMenuFramework")) {
+			logger::info("menu: SKSE Menu Framework not installed or not loaded; no settings page");
 			return;
 		}
 		SKSEMenuFramework::SetSection("Dante's Devil Trigger");
 		SKSEMenuFramework::AddSectionItem("Settings", RenderSettings);
-		REX::INFO("menu: settings page registered");
+		logger::info("menu: settings page registered");
 	}
 }

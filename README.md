@@ -1,7 +1,7 @@
 # Dante's Devil Trigger (SKSE plugin)
 
 Source of `DanteDevilTrigger.dll`, the SKSE plugin of
-[Dante's Devil Trigger](https://www.nexusmods.com/skyrimspecialedition/mods/103644) on Nexus Mods (version 2.0.1).
+[Dante's Devil Trigger](https://www.nexusmods.com/skyrimspecialedition/mods/103644) on Nexus Mods (version 2.1.0).
 The plugin implements the mod natively (no Papyrus scripts): Devil Trigger / Sin Devil Trigger transformations,
 magicka cost, customizable buffs (SKSEmenu entry added), and the shout and its words on game load. 'The Luce' 
 scripts in the original were needed for YRM's Devil Sword Dante moveset and have also been ported.
@@ -10,8 +10,8 @@ The DLL alone does nothing: it looks up forms in `OmecaOneDanteSDT.esp`, which s
 together with the meshes, textures, sounds, Open Animation Replacer sections and `OmecaOneDanteSDT.ini`.
 
 ## Runtime requirements
-- Skyrim Anniversary Edition 1.7.x (built and tested on 1.7.104). 1.6.x and SE 1.5.97 are not supported; ports welcome
-  (see [Porting](#porting)).
+- Skyrim SE 1.5.97 or AE 1.6.640+/1.7.x: one DLL for all of them, addresses and struct layouts are chosen at launch.
+  Tested on 1.7.104; other versions are untested. The plugin's log (`DanteDevilTrigger.log`) names the game version it runs on.
 - [SKSE64](https://skse.silverlock.org/)
 - [Address Library for SKSE Plugins](https://www.nexusmods.com/skyrimspecialedition/mods/32444)
 - Optional: [SKSE Menu Framework](https://www.nexusmods.com/skyrimspecialedition/mods/120352) (in-game settings page),
@@ -21,19 +21,21 @@ The mod's other requirements (animations, effects, physics) are listed on the Ne
 
 ## Building
 Requirements:
-- [XMake](https://xmake.io) 3.0.0+
-- MSVC with C++23 support (Visual Studio 2022 17.x or newer)
+- MSVC with C++23 support (Visual Studio 2022 17.x or newer), CMake 3.21+, Ninja
+- [vcpkg](https://github.com/microsoft/vcpkg) with the environment variable `VCPKG_ROOT` set
 
 ```bat
 git clone --recurse-submodules <this repository's URL>
 cd <repository folder>
-xmake f -m releasedbg -y
-xmake
+cmake --preset relwithdebinfo
+cmake --build build/relwithdebinfo
 ```
 
-The DLL and PDB end up in `build\windows\x64\releasedbg\`.
-If the environment variable `XSE_TES5_MODS_PATH` points to a mod manager's `mods` folder, `xmake install`
-copies the DLL and PDB into the mod folder `Dante's Devil Trigger` there (another name: `xmake f --mod_name="<name>"`).
+Run this in a Visual Studio x64 developer prompt. The DLL and PDB end up in `build\relwithdebinfo\`.
+If the environment variable `SKYRIM_MODS_FOLDER` points to a mod manager's `mods` folder, each build is copied into the mod
+folder `Dante's Devil Trigger` there (another name: `-DMO2_MOD_NAME="<name>"`, none: `-DDEPLOY_TO_MO2=OFF`).
+`-DDANTE_RUNTIME=SE` or `AE` builds for one runtime only (for debugging); the default `ALL` covers both.
+`COMMONLIB_SSE_FOLDER` overrides the CommonLibSSE-NG submodule.
 
 ## Layout
 | File | Contents |
@@ -47,16 +49,8 @@ copies the DLL and PDB into the mod folder `Dante's Devil Trigger` there (anothe
 | `src/luce.cpp` | the Luce (thrown sword) |
 | `src/TrueDirectionalMovementAPI.h` | True Directional Movement API header |
 | `include/SKSEMCP/` | SKSE Menu Framework header ([SKSE-MCP](https://github.com/QTR-Modding/SKSE-MCP), MIT) |
-| `lib/commonlibsse` | [libxse CommonLibSSE](https://github.com/libxse/commonlibsse) (submodule) |
-
-## Porting
-The plugin is built against [libxse CommonLibSSE](https://github.com/libxse/commonlibsse), which uses the 1.7.x struct layouts only.
-SKSE for 1.6.x would load the DLL (it uses Address Library), but members that moved in 1.7 would be read from the wrong place.
-- 1.6.1170: build against a CommonLib that targets it (an older libxse commit, or
-  [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG), which handles SE/AE/VR at runtime; with NG, replace the
-  libxse-specific `REX::` logging and Win32 calls).
-- SE 1.5.97: CommonLibSSE-NG only; every engine function and hook used needs an SE equivalent.
+| `lib/CommonLibSSE-NG` | [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG) (submodule, branch `ng`) |
 
 ## License
-GPL-3.0 with the modding exceptions in [`EXCEPTIONS`](EXCEPTIONS) (from the libxse plugin template).
+GPL-3.0 with the modding exceptions in [`EXCEPTIONS`](EXCEPTIONS) (from the libxse plugin template, as in CommonLibSSE-NG).
 The third-party headers (`include/SKSEMCP/`, `src/TrueDirectionalMovementAPI.h`) belong to their authors and are under their own terms.
