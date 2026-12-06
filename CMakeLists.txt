@@ -13,7 +13,7 @@ endif()
 # PLUGIN_NAME is also the DLL name.
 set(PLUGIN_NAME "DanteDevilTrigger")
 set(PLUGIN_AUTHOR "OmecaOne")
-project(${PLUGIN_NAME} VERSION 2.1.0.0 LANGUAGES CXX RC)
+project(${PLUGIN_NAME} VERSION 2.1.1.0 LANGUAGES CXX RC)
 
 # Target runtime: ALL (default) = one DLL for SE 1.5.97 and AE 1.6.640+/1.7.x, addresses and struct layouts are chosen
 # at launch. SE or AE alone are for debugging. In an ALL build, upcast an Actor with AsMagicTarget(), AsActorState() or

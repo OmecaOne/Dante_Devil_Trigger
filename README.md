@@ -1,7 +1,7 @@
 # Dante's Devil Trigger (SKSE plugin)
 
 Source of `DanteDevilTrigger.dll`, the SKSE plugin of
-[Dante's Devil Trigger](https://www.nexusmods.com/skyrimspecialedition/mods/103644) on Nexus Mods (version 2.1.0).
+[Dante's Devil Trigger](https://www.nexusmods.com/skyrimspecialedition/mods/103644) on Nexus Mods (version 2.1.1).
 The plugin implements the mod natively (no Papyrus scripts): Devil Trigger / Sin Devil Trigger transformations,
 magicka cost, customizable buffs (SKSEmenu entry added), and the shout and its words on game load. 'The Luce' 
 scripts in the original were needed for YRM's Devil Sword Dante moveset and have also been ported.

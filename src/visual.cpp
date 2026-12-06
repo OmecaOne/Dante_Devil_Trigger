@@ -154,9 +154,9 @@ namespace Visual
 			std::string names;         // the changed nodes' names (for the log)
 		};
 
-		// face node + all head parts (hair, brows, eyes, beard, ...) and their extra parts. Every node in the actor's 3D whose name
-		// contains a head part's editor ID counts, not only the first exact match: physics mods (KS hair + SMP) can add renamed or
-		// duplicate copies of a hair node (hair showed again after loading a save made while transformed).
+		// face node + all head parts (hair, brows, eyes, beard, ...) and their extra parts: every geometry in the actor's 3D named
+		// exactly like a head part's editor ID (duplicates included). Never a substring match and never a NiNode: a short editor ID
+		// (custom race/preset head parts) would otherwise match skeleton bones and hide NPC Root, i.e. the whole body.
 		HeadResult SetHeadHidden(RE::Actor* a_actor, bool a_hide)
 		{
 			HeadResult r;
@@ -209,8 +209,11 @@ namespace Visual
 						apply(a_node);
 						return RE::BSVisit::BSVisitControl::kContinue;
 					}
+					if (!a_node->AsGeometry()) {
+						return RE::BSVisit::BSVisitControl::kContinue;
+					}
 					for (const auto id : ids) {
-						if (name.find(id) != std::string_view::npos) {
+						if (name.size() == id.size() && _strnicmp(name.data(), id.data(), id.size()) == 0) {
 							apply(a_node);
 							break;
 						}
